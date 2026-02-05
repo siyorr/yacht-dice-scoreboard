@@ -17,6 +17,14 @@ body {
 }
 h1 { text-align: center; margin: 8px 0 12px; }
 
+:root {
+  --siyorr: #2d6cdf;
+  --sunram: #e74c3c;
+}
+
+.player-siyorr { color: var(--siyorr); font-weight: 700; }
+.player-sunram { color: var(--sunram); font-weight: 700; }
+
 .top-bar {
   display: flex;
   justify-content: space-between;
@@ -55,23 +63,9 @@ select, button {
   border: none;
   font-size: 16px;
 }
-.value:focus { outline: none; background: #eef; }
 .value.locked { background: #ddd; color: #555; }
 
-input[type=number]::-webkit-inner-spin-button,
-input[type=number]::-webkit-outer-spin-button {
-  -webkit-appearance: none;
-}
-input[type=number] { -moz-appearance: textfield; }
-
 .total { font-weight: 700; }
-
-.bonus-animate { animation: pop 0.4s ease; }
-@keyframes pop {
-  0% { transform: scale(1); }
-  50% { transform: scale(1.15); }
-  100% { transform: scale(1); }
-}
 
 /* result overlay */
 .result-overlay {
@@ -90,7 +84,21 @@ input[type=number] { -moz-appearance: textfield; }
   max-width: 320px;
   text-align: center;
 }
-.result-card h2 { margin-top: 0; }
+
+/* history */
+.history {
+  margin-top: 16px;
+  background: #fff;
+  border-radius: 12px;
+  padding: 12px;
+}
+.history-item {
+  font-size: 14px;
+  padding: 8px 0;
+  border-bottom: 1px solid #eee;
+}
+.history-item:last-child { border-bottom: none; }
+.history-meta { font-size: 12px; color: #777; }
 </style>
 </head>
 
@@ -104,6 +112,11 @@ input[type=number] { -moz-appearance: textfield; }
 
 <div class="scoreboard" id="scoreboard"></div>
 
+<div class="history">
+  <h3>🏆 승부 히스토리</h3>
+  <div id="historyList"></div>
+</div>
+
 <div id="result" class="result-overlay" style="display:none;">
   <div class="result-card">
     <h2>게임 종료</h2>
@@ -114,7 +127,12 @@ input[type=number] { -moz-appearance: textfield; }
 
 <script>
 const STORAGE_KEY = 'yacht-dice-game';
-let lastBonusApplied = false;
+const HISTORY_KEY = 'yacht-dice-history';
+
+const playersInfo = {
+  siyorr: { name: 'siyorr', cls: 'player-siyorr' },
+  sunram: { name: 'sunram', cls: 'player-sunram' }
+};
 
 const categories = {
   upper: [
@@ -132,7 +150,7 @@ let gameState = loadGame() || createNewGame();
 /* ---------- state ---------- */
 function createNewGame() {
   return {
-    players: [createPlayer('Player 1'), createPlayer('Player 2')],
+    players: [createPlayer('siyorr'), createPlayer('sunram')],
     currentPlayerIndex: 0
   };
 }
@@ -168,11 +186,6 @@ function renderPlayerSelect() {
     gameState.currentPlayerIndex = Number(e.target.value);
     render();
   };
-  s.ondblclick = () => {
-    const p = gameState.players[gameState.currentPlayerIndex];
-    const name = prompt('플레이어 이름 변경', p.name);
-    if (name) { p.name = name; saveGame(); render(); }
-  };
 }
 
 function render() {
@@ -188,7 +201,7 @@ function render() {
       const l=document.createElement('div'); l.className='label'; l.textContent=label;
       const cell=player.scores[key][k];
       const v=document.createElement('input');
-      v.type='number'; v.inputMode='numeric'; v.placeholder='-';
+      v.type='number'; v.inputMode='numeric';
       v.className='value'+(cell.locked?' locked':'');
       v.value=cell.value??'';
 
@@ -202,12 +215,10 @@ function render() {
           const n=Number(v.value);
           if (!isNaN(n)) {
             cell.value=n; cell.locked=true;
-            navigator.vibrate?.(10);
             saveGame(); render();
           }
         };
       }
-
       row.append(l,v); board.appendChild(row);
     });
   }
@@ -216,17 +227,9 @@ function render() {
   const upper=sum(player.scores.upper);
   const bonus=upper>=63?35:0;
   board.appendChild(makeTotal('소계',upper));
-  const bonusRow=makeTotal('보너스',bonus);
-  if (bonus>0&&!lastBonusApplied) {
-    bonusRow.querySelector('.value').classList.add('bonus-animate');
-    lastBonusApplied=true;
-  }
-  if (bonus===0) lastBonusApplied=false;
-  board.appendChild(bonusRow);
-
+  board.appendChild(makeTotal('보너스',bonus));
   renderSection('하단 점수','lower',categories.lower);
-  const total=upper+bonus+sum(player.scores.lower);
-  board.appendChild(makeTotal('총점',total,true));
+  board.appendChild(makeTotal('총점',upper+bonus+sum(player.scores.lower),true));
 
   checkGameEnd();
 }
@@ -236,7 +239,6 @@ function setFixedScore(cell,val) {
   const ok = confirm(`${val}점으로 기록할까요?\n취소 시 0점`);
   cell.value = ok ? val : 0;
   cell.locked = true;
-  navigator.vibrate?.(10);
   saveGame(); render();
 }
 function sum(sec){ return Object.values(sec).reduce((s,c)=>s+(c.value||0),0); }
@@ -249,7 +251,7 @@ function makeTotal(label,val,hi=false){
   r.append(l,v); return r;
 }
 
-/* ---------- game end ---------- */
+/* ---------- game end & history ---------- */
 function isFinished(p){
   return [...Object.values(p.scores.upper),...Object.values(p.scores.lower)]
     .every(c=>c.locked);
@@ -258,16 +260,38 @@ function totalScore(p){
   const u=sum(p.scores.upper);
   return u+(u>=63?35:0)+sum(p.scores.lower);
 }
+function saveHistory(resultText){
+  const list=JSON.parse(localStorage.getItem(HISTORY_KEY)||'[]');
+  const gameNo=list.length+1;
+  const time=new Date().toLocaleString('ko-KR');
+  list.unshift({gameNo,time,resultText});
+  localStorage.setItem(HISTORY_KEY,JSON.stringify(list));
+  renderHistory();
+}
+function renderHistory(){
+  const list=document.getElementById('historyList');
+  list.innerHTML='';
+  const h=JSON.parse(localStorage.getItem(HISTORY_KEY)||'[]');
+  h.forEach(r=>{
+    const d=document.createElement('div');
+    d.className='history-item';
+    d.innerHTML=`
+      <div class="history-meta">Game #${r.gameNo} · ${r.time}</div>
+      <div>${r.resultText}</div>`;
+    list.appendChild(d);
+  });
+}
 function checkGameEnd(){
   if (!gameState.players.every(isFinished)) return;
   const [a,b]=gameState.players;
   const sa=totalScore(a), sb=totalScore(b);
   let text;
-  if (sa>sb) text=`${a.name} 승리! 🎉 (${sa} : ${sb})`;
-  else if (sb>sa) text=`${b.name} 승리! 🎉 (${sb} : ${sa})`;
-  else text=`무승부 🤝 (${sa} : ${sb})`;
-  document.getElementById('resultText').textContent=text;
+  if (sa>sb) text=`<span class="player-${a.name}">${a.name}</span> 승리 (${sa} : ${sb})`;
+  else if (sb>sa) text=`<span class="player-${b.name}">${b.name}</span> 승리 (${sb} : ${sa})`;
+  else text=`무승부 (${sa} : ${sb})`;
+  document.getElementById('resultText').innerHTML=text;
   document.getElementById('result').style.display='flex';
+  saveHistory(text);
 }
 
 /* ---------- new game ---------- */
@@ -280,9 +304,7 @@ function newGame(){
 }
 
 render();
-if ('serviceWorker' in navigator) {
-  navigator.serviceWorker.register('sw.js');
-}
+renderHistory();
 </script>
 </body>
 </html>
