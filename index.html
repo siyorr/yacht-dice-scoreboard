@@ -4,6 +4,10 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Yacht Dice Scoreboard</title>
+
+  <link rel="manifest" href="manifest.json" />
+  <meta name="theme-color" content="#ffeaa7" />
+
   <style>
     body {
       font-family: system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
@@ -11,23 +15,31 @@
       margin: 0;
       padding: 12px;
     }
-    h1 { text-align: center; margin: 8px 0 12px; }
+
+    h1 {
+      text-align: center;
+      margin: 8px 0 12px;
+    }
+
     select, button {
       font-size: 16px;
       padding: 8px;
     }
+
     .top-bar {
       display: flex;
       justify-content: space-between;
       align-items: center;
       margin-bottom: 12px;
     }
+
     .scoreboard {
       background: #fff;
       border-radius: 12px;
       padding: 12px;
       box-shadow: 0 2px 6px rgba(0,0,0,0.1);
     }
+
     .row {
       display: flex;
       justify-content: space-between;
@@ -35,26 +47,63 @@
       padding: 8px 0;
       border-bottom: 1px solid #eee;
     }
-    .row:last-child { border-bottom: none; }
-    .label { font-weight: 500; }
+
+    .row:last-child {
+      border-bottom: none;
+    }
+
+    .label {
+      font-weight: 500;
+    }
+
+    /* score input cell */
     .value {
       min-width: 60px;
       text-align: center;
       padding: 6px;
       border-radius: 8px;
       background: #f0f0f0;
+      border: none;
+      font-size: 16px;
     }
+
+    .value:focus {
+      outline: none;
+      background: #eef;
+    }
+
     .value.locked {
       background: #ddd;
       color: #555;
     }
+
+    /* remove number spinner */
+    input[type=number]::-webkit-inner-spin-button,
+    input[type=number]::-webkit-outer-spin-button {
+      -webkit-appearance: none;
+      margin: 0;
+    }
+
+    input[type=number] {
+      -moz-appearance: textfield;
+    }
+
     .total {
       font-weight: 700;
     }
+
+    .bonus-animate {
+      animation: pop 0.4s ease;
+    }
+
+    @keyframes pop {
+      0% { transform: scale(1); }
+      50% { transform: scale(1.15); }
+      100% { transform: scale(1); }
+    }
   </style>
-<link rel="manifest" href="manifest.json" />
-<meta name="theme-color" content="#ffeaa7" />
 </head>
+
 <body>
   <h1>🎲 Yacht Dice</h1>
 
@@ -65,21 +114,9 @@
 
   <div class="scoreboard" id="scoreboard"></div>
 
-  <!-- Score Input Modal -->
-  <div id="modal" class="modal hidden">
-    <div class="modal-content">
-      <div class="modal-title" id="modalTitle"></div>
-      <input id="scoreInput" type="number" inputmode="numeric" />
-      <div class="modal-actions">
-        <button onclick="confirmScore()">OK</button>
-        <button onclick="closeModal()">Cancel</button>
-      </div>
-    </div>
-  </div>
-
 <script>
 const STORAGE_KEY = 'yacht-dice-game';
-let currentEdit = null;
+let lastBonusApplied = false;
 
 const categories = {
   upper: [
@@ -102,6 +139,8 @@ const categories = {
 
 let gameState = loadGame() || createNewGame();
 
+/* ---------- game state ---------- */
+
 function createNewGame() {
   return {
     players: [createPlayer('Player 1'), createPlayer('Player 2')],
@@ -110,7 +149,9 @@ function createNewGame() {
 }
 
 function createPlayer(name) {
-  const makeScores = keys => Object.fromEntries(keys.map(k => [k, { value: null, locked: false }]));
+  const makeScores = keys =>
+    Object.fromEntries(keys.map(k => [k, { value: null, locked: false }]));
+
   return {
     name,
     scores: {
@@ -129,15 +170,19 @@ function loadGame() {
   return data ? JSON.parse(data) : null;
 }
 
+/* ---------- render ---------- */
+
 function renderPlayerSelect() {
   const select = document.getElementById('playerSelect');
   select.innerHTML = '';
+
   gameState.players.forEach((p, i) => {
     const opt = document.createElement('option');
     opt.value = i;
     opt.textContent = p.name;
     select.appendChild(opt);
   });
+
   select.value = gameState.currentPlayerIndex;
   select.onchange = e => {
     gameState.currentPlayerIndex = Number(e.target.value);
@@ -145,36 +190,9 @@ function renderPlayerSelect() {
   };
 }
 
-function openModal(title, sectionKey, key) {
-  currentEdit = { sectionKey, key };
-  document.getElementById('modalTitle').textContent = title;
-  document.getElementById('scoreInput').value = '';
-  document.getElementById('modal').classList.remove('hidden');
-}
-
-function closeModal() {
-  document.getElementById('modal').classList.add('hidden');
-  currentEdit = null;
-}
-
-function confirmScore() {
-  if (!currentEdit) return;
-  const { sectionKey, key } = currentEdit;
-  const player = gameState.players[gameState.currentPlayerIndex];
-  const cell = player.scores[sectionKey][key];
-
-  const num = Number(document.getElementById('scoreInput').value);
-  if (isNaN(num)) return;
-
-  cell.value = num;
-  cell.locked = true;
-  saveGame();
-  closeModal();
-  render();
-}
-
 function render() {
   renderPlayerSelect();
+
   const board = document.getElementById('scoreboard');
   board.innerHTML = '';
 
@@ -193,31 +211,41 @@ function render() {
       l.className = 'label';
       l.textContent = label;
 
-      const v = document.createElement('div');
       const cell = player.scores[sectionKey][key];
-      v.className = 'value' + (cell.locked ? ' locked' : '');
-      v.textContent = cell.value ?? '';
 
-      // click: input or fixed score
-      if (!cell.locked) {
-        v.onclick = () => {
-          if (key === 'smallStraight') {
-            cell.value = 15;
+      const v = document.createElement('input');
+      v.type = 'number';
+      v.inputMode = 'numeric';
+      v.placeholder = '-';
+      v.className = 'value' + (cell.locked ? ' locked' : '');
+      v.value = cell.value ?? '';
+
+      if (cell.locked) {
+        v.readOnly = true;
+      } else {
+        if (key === 'smallStraight') {
+          v.readOnly = true;
+          v.onclick = () => setFixedScore(cell, 15);
+        } else if (key === 'largeStraight') {
+          v.readOnly = true;
+          v.onclick = () => setFixedScore(cell, 30);
+        } else if (key === 'yacht') {
+          v.readOnly = true;
+          v.onclick = () => setFixedScore(cell, 50);
+        } else {
+          v.addEventListener('blur', () => {
+            const num = Number(v.value);
+            if (isNaN(num)) return;
+            cell.value = num;
             cell.locked = true;
+            navigator.vibrate?.(10);
             saveGame();
             render();
-          } else if (key === 'largeStraight') {
-            cell.value = 30;
-            cell.locked = true;
-            saveGame();
-            render();
-          } else {
-            openModal(label, sectionKey, key);
-          }
-        };
+          });
+        }
       }
 
-      // long press: reset
+      /* long press reset */
       let pressTimer;
       v.addEventListener('touchstart', () => {
         if (!cell.locked) return;
@@ -230,7 +258,6 @@ function render() {
           }
         }, 600);
       });
-
       v.addEventListener('touchend', () => clearTimeout(pressTimer));
       v.addEventListener('touchmove', () => clearTimeout(pressTimer));
 
@@ -246,7 +273,16 @@ function render() {
   const bonus = upperSubtotal >= 63 ? 35 : 0;
 
   board.appendChild(makeTotalRow('Subtotal', upperSubtotal));
-  board.appendChild(makeTotalRow('Bonus', bonus));
+
+  const bonusRow = makeTotalRow('Bonus', bonus);
+  if (bonus > 0 && !lastBonusApplied) {
+    bonusRow.querySelector('.value').classList.add('bonus-animate');
+    navigator.vibrate?.([20, 20, 20]);
+    lastBonusApplied = true;
+  }
+  if (bonus === 0) lastBonusApplied = false;
+
+  board.appendChild(bonusRow);
 
   renderSection('Lower Section', 'lower', categories.lower);
 
@@ -256,11 +292,21 @@ function render() {
   board.appendChild(makeTotalRow('TOTAL', grandTotal, true));
 }
 
+/* ---------- helpers ---------- */
+
+function setFixedScore(cell, value) {
+  cell.value = value;
+  cell.locked = true;
+  navigator.vibrate?.(10);
+  saveGame();
+  render();
+}
+
 function sumValues(section) {
   return Object.values(section).reduce((sum, c) => sum + (c.value || 0), 0);
 }
 
-function makeTotalRow(label, value, highlight=false) {
+function makeTotalRow(label, value, highlight = false) {
   const row = document.createElement('div');
   row.className = 'row';
 
@@ -287,7 +333,7 @@ function newGame() {
 
 render();
 
-// Register Service Worker
+/* service worker */
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('sw.js');
 }
