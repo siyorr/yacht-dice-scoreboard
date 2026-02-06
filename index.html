@@ -84,21 +84,6 @@ select, button {
   max-width: 320px;
   text-align: center;
 }
-
-/* history */
-.history {
-  margin-top: 16px;
-  background: #fff;
-  border-radius: 12px;
-  padding: 12px;
-}
-.history-item {
-  font-size: 14px;
-  padding: 8px 0;
-  border-bottom: 1px solid #eee;
-}
-.history-item:last-child { border-bottom: none; }
-.history-meta { font-size: 12px; color: #777; }
 </style>
 </head>
 
@@ -112,11 +97,6 @@ select, button {
 
 <div class="scoreboard" id="scoreboard"></div>
 
-<div class="history">
-  <h3>🏆 승부 히스토리</h3>
-  <div id="historyList"></div>
-</div>
-
 <div id="result" class="result-overlay" style="display:none;">
   <div class="result-card">
     <h2>게임 종료</h2>
@@ -127,12 +107,6 @@ select, button {
 
 <script>
 const STORAGE_KEY = 'yacht-dice-game';
-const HISTORY_KEY = 'yacht-dice-history';
-
-const playersInfo = {
-  siyorr: { name: 'siyorr', cls: 'player-siyorr' },
-  sunram: { name: 'sunram', cls: 'player-sunram' }
-};
 
 const categories = {
   upper: [
@@ -251,7 +225,7 @@ function makeTotal(label,val,hi=false){
   r.append(l,v); return r;
 }
 
-/* ---------- game end & history ---------- */
+/* ---------- game end ---------- */
 function isFinished(p){
   return [...Object.values(p.scores.upper),...Object.values(p.scores.lower)]
     .every(c=>c.locked);
@@ -259,27 +233,6 @@ function isFinished(p){
 function totalScore(p){
   const u=sum(p.scores.upper);
   return u+(u>=63?35:0)+sum(p.scores.lower);
-}
-function saveHistory(resultText){
-  const list=JSON.parse(localStorage.getItem(HISTORY_KEY)||'[]');
-  const gameNo=list.length+1;
-  const time=new Date().toLocaleString('ko-KR');
-  list.unshift({gameNo,time,resultText});
-  localStorage.setItem(HISTORY_KEY,JSON.stringify(list));
-  renderHistory();
-}
-function renderHistory(){
-  const list=document.getElementById('historyList');
-  list.innerHTML='';
-  const h=JSON.parse(localStorage.getItem(HISTORY_KEY)||'[]');
-  h.forEach(r=>{
-    const d=document.createElement('div');
-    d.className='history-item';
-    d.innerHTML=`
-      <div class="history-meta">Game #${r.gameNo} · ${r.time}</div>
-      <div>${r.resultText}</div>`;
-    list.appendChild(d);
-  });
 }
 function checkGameEnd(){
   if (!gameState.players.every(isFinished)) return;
@@ -291,7 +244,6 @@ function checkGameEnd(){
   else text=`무승부 (${sa} : ${sb})`;
   document.getElementById('resultText').innerHTML=text;
   document.getElementById('result').style.display='flex';
-  saveHistory(text);
 }
 
 /* ---------- new game ---------- */
@@ -304,7 +256,6 @@ function newGame(){
 }
 
 render();
-renderHistory();
 </script>
 </body>
 </html>
