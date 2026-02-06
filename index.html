@@ -146,13 +146,46 @@ function loadGame() {
   return d ? JSON.parse(d) : null;
 }
 
+/* ---------- helpers ---------- */
+function resetCell(cell) {
+  const ok = confirm('점수를 초기화할까요?');
+  if (!ok) return;
+  cell.value = null;
+  cell.locked = false;
+  saveGame();
+  render();
+}
+
+function setFixedScore(cell,val) {
+  const ok = confirm(`${val}점으로 기록할까요?\n취소 시 0점`);
+  cell.value = ok ? val : 0;
+  cell.locked = true;
+  saveGame(); 
+  render();
+}
+
+function sum(sec){
+  return Object.values(sec).reduce((s,c)=>s+(c.value||0),0);
+}
+
+function makeTotal(label,val,hi=false){
+  const r=document.createElement('div'); r.className='row';
+  const l=document.createElement('div'); l.className='label'; l.textContent=label;
+  const v=document.createElement('div'); v.className='value total';
+  if (hi) v.style.background='#ffeaa7';
+  v.textContent=val;
+  r.append(l,v); 
+  return r;
+}
+
 /* ---------- render ---------- */
 function renderPlayerSelect() {
   const s = document.getElementById('playerSelect');
   s.innerHTML = '';
   gameState.players.forEach((p,i)=>{
     const o = document.createElement('option');
-    o.value=i; o.textContent=p.name;
+    o.value=i; 
+    o.textContent=p.name;
     s.appendChild(o);
   });
   s.value = gameState.currentPlayerIndex;
@@ -175,25 +208,34 @@ function render() {
       const l=document.createElement('div'); l.className='label'; l.textContent=label;
       const cell=player.scores[key][k];
       const v=document.createElement('input');
-      v.type='number'; v.inputMode='numeric';
+      v.type='number'; 
+      v.inputMode='numeric';
       v.className='value'+(cell.locked?' locked':'');
       v.value=cell.value??'';
 
-      if (cell.locked) v.readOnly=true;
+      if (cell.locked) {
+        v.readOnly = true;
+        v.onclick = () => resetCell(cell);
+      }
       else if (['smallStraight','largeStraight','yacht'].includes(k)) {
-        v.readOnly=true;
+        v.readOnly = true;
         const score = k==='smallStraight'?15:k==='largeStraight'?30:50;
-        v.onclick=()=>setFixedScore(cell,score);
-      } else {
-        v.onblur=()=>{
-          const n=Number(v.value);
+        v.onclick = () => setFixedScore(cell, score);
+      }
+      else {
+        v.onblur = () => {
+          const n = Number(v.value);
           if (!isNaN(n)) {
-            cell.value=n; cell.locked=true;
-            saveGame(); render();
+            cell.value = n;
+            cell.locked = true;
+            saveGame();
+            render();
           }
         };
       }
-      row.append(l,v); board.appendChild(row);
+
+      row.append(l,v); 
+      board.appendChild(row);
     });
   }
 
@@ -206,23 +248,6 @@ function render() {
   board.appendChild(makeTotal('총점',upper+bonus+sum(player.scores.lower),true));
 
   checkGameEnd();
-}
-
-/* ---------- helpers ---------- */
-function setFixedScore(cell,val) {
-  const ok = confirm(`${val}점으로 기록할까요?\n취소 시 0점`);
-  cell.value = ok ? val : 0;
-  cell.locked = true;
-  saveGame(); render();
-}
-function sum(sec){ return Object.values(sec).reduce((s,c)=>s+(c.value||0),0); }
-function makeTotal(label,val,hi=false){
-  const r=document.createElement('div'); r.className='row';
-  const l=document.createElement('div'); l.className='label'; l.textContent=label;
-  const v=document.createElement('div'); v.className='value total';
-  if (hi) v.style.background='#ffeaa7';
-  v.textContent=val;
-  r.append(l,v); return r;
 }
 
 /* ---------- game end ---------- */
